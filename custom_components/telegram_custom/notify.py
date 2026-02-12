@@ -65,14 +65,14 @@ class TelegramAdvancedService(BaseNotificationService):
     # AUTO-DETECT DELLA FORMATTAZIONE
     # -------------------------
     def detect_format(self, text: str):
-        """Heuristica semplice: se c'è HTML, usa HTML, altrimenti Markdown."""
+        """Heuristica semplice: se c'è HTML, usa html, altrimenti markdown."""
         if not isinstance(text, str):
-            return "Markdown"
+            return "markdown"
 
         if "<b>" in text or "<i>" in text or "<u>" in text or "<a " in text:
-            return "HTML"
+            return "html"
 
-        return "Markdown"
+        return "markdown"
 
     # -------------------------
     # Escape avanzato per MarkdownV2
@@ -113,25 +113,45 @@ class TelegramAdvancedService(BaseNotificationService):
         return [text[i:i + max_len] for i in range(0, len(text), max_len)]
 
     # -------------------------
-    # Invio come documento .txt (fallback "forte")
+    # Invio come "documento" logico → in realtà testo (fallback sicuro)
     # -------------------------
     async def send_as_document(self, text: str, caption: str = ""):
+        """
+        Fallback forte: invece di usare send_document (che ora ha schema rigido),
+        inviamo semplicemente il testo via send_message, eventualmente spezzato.
+        """
+        full_text = caption + "\n" + text if caption else text
+
+        # Se troppo lungo, riusa lo stesso meccanismo di split
+        if isinstance(full_text, str) and len(full_text) > 4000:
+            chunks = self.split_message(full_text, max_len=4000)
+            for part in chunks:
+                try:
+                    await self._hass.services.async_call(
+                        "telegram_bot",
+                        "send_message",
+                        {
+                            "target": self._chat_id,
+                            "message": part,
+                        },
+                        blocking=False,
+                    )
+                except Exception as e:
+                    _LOGGER.error("TelegramAdvanced: error sending document-like fallback chunk: %s", e)
+            return
+
         try:
             await self._hass.services.async_call(
                 "telegram_bot",
-                "send_document",
+                "send_message",
                 {
                     "target": self._chat_id,
-                    "caption": caption,
-                    "filename": "message.txt",
-                    "document": text,
+                    "message": full_text,
                 },
                 blocking=False,
             )
         except Exception as e:
-            _LOGGER.error("TelegramAdvanced: error sending document fallback: %s", e)
-            # Ultimo fallback: semplice send_message senza parse_mode
-            await self._send_fallback_text(text)
+            _LOGGER.error("TelegramAdvanced: error sending document-like fallback: %s", e)
 
     # -------------------------
     # FALLBACK semplice a send_message
@@ -158,17 +178,13 @@ class TelegramAdvancedService(BaseNotificationService):
         # PARSE MODE (con auto-detect se non specificato)
         # -------------------------
         if "parse_mode" in data:
-            parse_mode = str(data["parse_mode"]).lower()
-            if parse_mode == "html":
-                parse_mode = "HTML"
-            elif parse_mode in ["markdown", "md"]:
-                parse_mode = "Markdown"
-            elif parse_mode in ["markdownv2", "md2"]:
-                parse_mode = "MarkdownV2"
+            pm = str(data["parse_mode"]).lower()
+            if pm in ["html", "markdown", "markdownv2", "plain_text"]:
+                parse_mode = pm
             else:
-                parse_mode = "Markdown"
+                parse_mode = "markdown"
         else:
-            # Usa l'heuristica sul contenuto
+            # Usa l'heuristica sul contenuto (già minuscolo)
             parse_mode = self.detect_format(message or title or "")
 
         # -------------------------
@@ -179,14 +195,14 @@ class TelegramAdvancedService(BaseNotificationService):
         title_md2 = ""
 
         if title:
-            if parse_mode == "Markdown":
+            if parse_mode == "markdown":
                 title_md = f"*{title}*"
 
-            elif parse_mode == "HTML":
+            elif parse_mode == "html":
                 clean = self.md_to_html(title)
                 title_html = f"<b>{clean}</b>"
 
-            elif parse_mode == "MarkdownV2":
+            elif parse_mode == "markdownv2":
                 safe = self.escape_md2(title)
                 title_md2 = f"*{safe}*"
 
@@ -215,11 +231,11 @@ class TelegramAdvancedService(BaseNotificationService):
                 media_type = item.get("type", "photo")
                 caption = item.get("caption", message)
 
-                if parse_mode == "Markdown" and title_md:
+                if parse_mode == "markdown" and title_md:
                     caption = f"{title_md}\n{caption}"
-                elif parse_mode == "HTML" and title_html:
+                elif parse_mode == "html" and title_html:
                     caption = f"{title_html}\n{caption}"
-                elif parse_mode == "MarkdownV2" and title_md2:
+                elif parse_mode == "markdownv2" and title_md2:
                     caption = f"{title_md2}\n{self.escape_md2(caption)}"
 
                 media_payload.append({
@@ -235,7 +251,7 @@ class TelegramAdvancedService(BaseNotificationService):
             }
 
         # -------------------------
-        # MEDIA SINGOLO (VERSIONE CORRETTA)
+        # MEDIA SINGOLO
         # -------------------------
         elif media_key:
             item = data.get(media_key)
@@ -248,9 +264,7 @@ class TelegramAdvancedService(BaseNotificationService):
                 )
                 return await self._send_fallback_text(message)
 
-            # -------------------------
             # Recupera CAPTION dal dict/list se presente
-            # -------------------------
             if isinstance(item, list) and isinstance(item[0], dict):
                 caption_raw = item[0].get("caption", message)
             elif isinstance(item, dict):
@@ -258,24 +272,20 @@ class TelegramAdvancedService(BaseNotificationService):
             else:
                 caption_raw = message
 
-            # -------------------------
             # Applica parse_mode e titolo
-            # -------------------------
-            if parse_mode == "Markdown" and title_md:
+            if parse_mode == "markdown" and title_md:
                 caption = f"{title_md}\n{caption_raw}"
 
-            elif parse_mode == "HTML" and title_html:
+            elif parse_mode == "html" and title_html:
                 caption = f"{title_html}\n{caption_raw}"
 
-            elif parse_mode == "MarkdownV2" and title_md2:
+            elif parse_mode == "markdownv2" and title_md2:
                 caption = f"{title_md2}\n{self.escape_md2(caption_raw)}"
 
             else:
                 caption = caption_raw
 
-            # -------------------------
             # Costruzione payload
-            # -------------------------
             service_data["url"] = url
             service_data["caption"] = caption
             service_data.pop("message", None)
@@ -284,11 +294,11 @@ class TelegramAdvancedService(BaseNotificationService):
         # SOLO TESTO
         # -------------------------
         else:
-            if parse_mode == "Markdown" and title_md:
+            if parse_mode == "markdown" and title_md:
                 message = f"{title_md}\n{message}"
-            elif parse_mode == "HTML" and title_html:
+            elif parse_mode == "html" and title_html:
                 message = f"{title_html}\n{message}"
-            elif parse_mode == "MarkdownV2" and title_md2:
+            elif parse_mode == "markdownv2" and title_md2:
                 message = f"{title_md2}\n{self.escape_md2(message)}"
 
             # Auto-split se troppo lungo
@@ -327,35 +337,32 @@ class TelegramAdvancedService(BaseNotificationService):
             service_data["inline_keyboard"] = data["inline_keyboard"]
 
         # -------------------------
-        # SUPPORTO REPLY_MARKUP COMPLETO
+        # SUPPORTO REPLY_MARKUP COMPLETO (ma solo dove ha senso)
         # -------------------------
         reply_markup = data.get("reply_markup")
 
         if reply_markup:
-
-            # INLINE KEYBOARD
+            # INLINE KEYBOARD: ok per tutti i servizi
             if "inline_keyboard" in reply_markup:
                 service_data["inline_keyboard"] = reply_markup["inline_keyboard"]
 
-            # KEYBOARD NORMALE (ReplyKeyboardMarkup)
-            if "keyboard" in reply_markup:
-                service_data["keyboard"] = reply_markup["keyboard"]
-                service_data["resize_keyboard"] = reply_markup.get("resize_keyboard", True)
-                service_data["one_time_keyboard"] = reply_markup.get("one_time_keyboard", False)
-                service_data["selective"] = reply_markup.get("selective", False)
+            # Le altre opzioni di keyboard SOLO per send_message
+            if service_to_call == "send_message":
+                if "keyboard" in reply_markup:
+                    service_data["keyboard"] = reply_markup["keyboard"]
+                    service_data["resize_keyboard"] = reply_markup.get("resize_keyboard", True)
+                    service_data["one_time_keyboard"] = reply_markup.get("one_time_keyboard", False)
+                    service_data["selective"] = reply_markup.get("selective", False)
 
-            # REMOVE KEYBOARD
-            if reply_markup.get("remove_keyboard"):
-                service_data["remove_keyboard"] = True
+                if reply_markup.get("remove_keyboard"):
+                    service_data["remove_keyboard"] = True
 
-            # FORCE REPLY
-            if reply_markup.get("force_reply"):
-                service_data["force_reply"] = True
-                service_data["selective"] = reply_markup.get("selective", False)
+                if reply_markup.get("force_reply"):
+                    service_data["force_reply"] = True
+                    service_data["selective"] = reply_markup.get("selective", False)
 
-            # CALLBACK DATA (avanzato)
-            if "callback_data" in reply_markup:
-                service_data["callback_data"] = reply_markup["callback_data"]
+                if "callback_data" in reply_markup:
+                    service_data["callback_data"] = reply_markup["callback_data"]
 
         # -------------------------
         # Invio con fallback avanzato
@@ -369,5 +376,4 @@ class TelegramAdvancedService(BaseNotificationService):
             )
         except Exception as e:
             _LOGGER.error("TelegramAdvanced: error sending via %s: %s", service_to_call, e)
-            # Fallback forte: invia come documento .txt
             await self.send_as_document(service_data.get("message") or message, caption=title or "")
