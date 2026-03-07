@@ -131,7 +131,7 @@ class TelegramAdvancedService(BaseNotificationService):
                         "telegram_bot",
                         "send_message",
                         {
-                            "target": self._chat_id,
+                            "chat_id": self._chat_id,
                             "message": part,
                         },
                         blocking=False,
@@ -145,7 +145,7 @@ class TelegramAdvancedService(BaseNotificationService):
                 "telegram_bot",
                 "send_message",
                 {
-                    "target": self._chat_id,
+                    "chat_id": self._chat_id,
                     "message": full_text,
                 },
                 blocking=False,
@@ -161,7 +161,7 @@ class TelegramAdvancedService(BaseNotificationService):
             "telegram_bot",
             "send_message",
             {
-                "target": self._chat_id,
+                "chat_id": self._chat_id,
                 "message": message,
             },
             blocking=False,
@@ -210,7 +210,7 @@ class TelegramAdvancedService(BaseNotificationService):
         # Base payload
         # -------------------------
         service_data = {
-            "target": self._chat_id,
+            "chat_id": self._chat_id,
             "parse_mode": parse_mode,
         }
 
@@ -245,7 +245,7 @@ class TelegramAdvancedService(BaseNotificationService):
                 })
 
             service_data = {
-                "target": self._chat_id,
+                "chat_id": self._chat_id,
                 "media": media_payload,
                 "parse_mode": parse_mode,
             }
@@ -310,7 +310,7 @@ class TelegramAdvancedService(BaseNotificationService):
                             "telegram_bot",
                             "send_message",
                             {
-                                "target": self._chat_id,
+                                "chat_id": self._chat_id,
                                 "message": part,
                                 "parse_mode": parse_mode,
                             },
