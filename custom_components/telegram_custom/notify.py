@@ -264,11 +264,14 @@ class TelegramAdvancedService(BaseNotificationService):
                 )
                 return await self._send_fallback_text(message)
 
-            # Recupera CAPTION dal dict/list se presente
-            if isinstance(item, list) and isinstance(item[0], dict):
+            # Recupera CAPTION e VERIFY_SSL dal dict/list se presenti
+            verify_ssl = None
+            if isinstance(item, list) and item and isinstance(item[0], dict):
                 caption_raw = item[0].get("caption", message)
+                verify_ssl = item[0].get("verify_ssl")
             elif isinstance(item, dict):
                 caption_raw = item.get("caption", message)
+                verify_ssl = item.get("verify_ssl")
             else:
                 caption_raw = message
 
@@ -288,6 +291,8 @@ class TelegramAdvancedService(BaseNotificationService):
             # Costruzione payload
             service_data["url"] = url
             service_data["caption"] = caption
+            if verify_ssl is not None:
+                service_data["verify_ssl"] = verify_ssl
             service_data.pop("message", None)
 
         # -------------------------
